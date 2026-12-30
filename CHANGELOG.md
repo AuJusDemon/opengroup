@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the UI.lua error on every login ("attempt to index a nil value")
+- When an OpenGroup player on another server says hello, they get your server's Group Finder groups right away instead of waiting for a later round
+- Players whose chat number isn't known yet get other servers' Group Finder groups too
+- An empty Browse list has a Find OpenGroup players button: the /who that was only in Settings
+
 ## v0.6.3-beta
 
 World chat

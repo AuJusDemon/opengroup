@@ -432,6 +432,7 @@ function L.receive(msg, sender)
 		if L.mine then L.send(sender, P.listing(L.mineForSend())) end
 		sendKnown(sender, 5)
 		sharePeers(sender, d.shard)
+		if L.onHello then pcall(L.onHello, sender, d.shard) end
 		if isNew and L.onPeer then L.onPeer(sender) end
 	elseif kind == "A1" then
 		local isNew = L.peers[sender] == nil

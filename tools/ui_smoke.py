@@ -306,6 +306,14 @@ OpenGroup_Nearby.resultsAt = nil
 OpenGroupDB.tab = "browse" SlashCmdList.OPENGROUP("") SlashCmdList.OPENGROUP("")
 print("empty list search button:", tostring(OpenGroup_UI.browse.emptySearch.shown))
 assert(OpenGroup_UI.browse.emptySearch.shown == true, "empty state shows Search")
+assert(OpenGroup_UI.browse.emptyWho.shown == true, "empty state offers the /who for OpenGroup players")
+do
+  local asked, real = 0, C_FriendList.SendWho
+  C_FriendList.SendWho = function() asked = asked + 1 end
+  OpenGroup_UI.browse.emptyWho.scripts.OnClick(OpenGroup_UI.browse.emptyWho)
+  assert(asked == 1, "one /who per click")
+  C_FriendList.SendWho = real OpenGroup.scan.inFlight = nil
+end
 -- the List tab: category tiles, then quick picks (recent listings, dungeons for your level)
 local LI = OpenGroup_UI.list
 OpenGroupDB.recent = nil
@@ -374,6 +382,32 @@ local q0 = OpenGroup.queued()
 assert(N.report() == true, "we report our shard")
 print("report queued:", OpenGroup.queued() - q0, "| harvested:", N.stats.harvested)
 assert(OpenGroup.queued() - q0 >= 2 and N.stats.harvested == 1, "a digest to the other shard and a claim to ours")
+-- a player whose chat number isn't known yet gets the digest too
+do
+  local real, to, saved = OpenGroup.send, {}, OpenGroup.peers["Rep R"]
+  OpenGroup.send = function(name, msg) if msg:sub(1, 3) == "F1;" then to[#to + 1] = name end end
+  OpenGroup.peers["Rep R"] = nil OpenGroup.peers["Unknown U"] = { shard = 0, level = 60, seen = CLOCK }
+  assert(N.report() == true and (to[1] == "Unknown U" or to[2] == "Unknown U"), "unknown chat number still gets groups")
+  OpenGroup.peers["Unknown U"] = nil OpenGroup.peers["Rep R"] = saved
+  -- a hello from another server is answered with ours, once per 4 minutes; not from our own, not
+  -- when someone else reports, not with old results, and to 8 players a round at most
+  to = {}
+  OpenGroup.receive("H1;56;60;0.6.3-beta", "New N")
+  assert(#to == 1 and to[1] == "New N", "a hello gets our groups at once")
+  assert(OpenGroup.onHello("New N", 56) == false, "not again right away")
+  assert(OpenGroup.onHello("Same S", 47) == false, "not to our own chat number")
+  N.claims = { ["Aaa A"] = CLOCK }
+  assert(OpenGroup.onHello("Other O", 56) == false, "only the reporter answers")
+  N.claims = {}
+  local at = N.resultsAt N.resultsAt = GetTime() - 301
+  assert(OpenGroup.onHello("Other O", 56) == false, "not with old results")
+  N.resultsAt = at
+  local n = 0
+  for i = 1, 20 do if OpenGroup.onHello("Many M" .. i, 56) then n = n + 1 end end
+  assert(n == 7, "8 a round at most, the first included")
+  OpenGroup.send = real OpenGroup.peers["New N"] = nil
+  print("groups on hello ok")
+end
 -- another shard's LFG chat: rows "LFG 56", repeats collapse, the next digest and time clear them
 OpenGroup.remote = {}
 local c1 = Pr.chatDigest(56, 4, { { leader = "Chat Poster", age = 10, act = 0, need = 1, size = 1, text = "LFM ZF need tank" },
@@ -1098,6 +1132,17 @@ do
     if b.sub then stray = true end
   end
   assert(picker and not stray, "no buttons inside submenus; Pick activities at the top level")
+end
+-- the game builds the menu while UI.lua loads, before the saved settings exist
+do
+  local saved, root, picked = OpenGroupDB, nil, 0
+  root = setmetatable({}, { __index = function(_, k) return function(_, _, isSelected)
+    if (k == "CreateRadio" or k == "CreateCheckbox") and type(isSelected) == "function" then isSelected() picked = picked + 1 end
+    return root end end })
+  OpenGroupDB = nil
+  local ok, err = pcall(OpenGroup_UI.browse.buildFilter, root)
+  OpenGroupDB = saved
+  assert(ok and picked > 0, "filter menu before the settings load: " .. tostring(err))
 end
 print("filter menu ok")
 print("smoke OK")

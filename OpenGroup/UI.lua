@@ -29,7 +29,8 @@ local ROLES = { P.TANK, P.HEALER, P.DAMAGE }
 
 local function has(bits, b) return (bits or 0) % (b * 2) >= b end
 local function ago(sec) sec = math.max(0, sec) return sec < 60 and (sec .. "s") or (math.floor(sec / 60) .. "m") end
-local function db() return OpenGroupDB end
+-- (the game builds the Filter menu once while this file loads, before the saved settings exist)
+local function db() return OpenGroupDB or {} end
 -- the roles we play: our solo listing's, else the ones last picked for a solo listing (0 = let
 -- our class decide)
 local function myRoles()
@@ -561,6 +562,21 @@ emptySearch:SetText("Search Group Finder")
 emptySearch:SetScript("OnClick", function() browse.searchClick() end)
 emptySearch:Hide()
 browse.emptySearch = emptySearch
+-- and the /who that finds OpenGroup players on every server (the same as Settings' Search now)
+local emptyWho = CreateFrame("Button", nil, browse.content, "UIPanelButtonTemplate")
+emptyWho:SetSize(170, 26)
+emptyWho:SetText("Find OpenGroup players")
+emptyWho:SetScript("OnClick", function() L.scan.click() end)
+emptyWho:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+	GameTooltip:SetText(self:GetText())
+	GameTooltip:AddLine("Runs one /who, which sees players on every server, and says a hidden hello to the names it finds. Only OpenGroup players answer. Each click asks the next level range.", 1, 1, 1, true)
+	if L.scan.status then GameTooltip:AddLine(L.scan.status, 1, .82, 0, true) end
+	GameTooltip:Show()
+end)
+emptyWho:SetScript("OnLeave", GameTooltip_Hide)
+emptyWho:Hide()
+browse.emptyWho = emptyWho
 local empty = browse.content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
 empty:SetPoint("CENTER", 0, 20)
 empty:SetWidth(400)
@@ -1313,7 +1329,7 @@ function browse.refresh()
 	elseif total > 0 then empty:SetText("No groups match your filters.") empty:Show()
 	elseif peers == 0 then
 		empty:SetText("No OpenGroup players found yet.\n\nOpenGroup looks for them as you use it (friends, guild, group, " ..
-			"whispers, players around you). Settings' " .. GOLD .. "Search now|r runs a /who for more. Anything they list, on any server, shows up here.")
+			"whispers, players around you). " .. GOLD .. "Find OpenGroup players|r looks for more on every server. Anything they list shows up here.")
 		empty:Show()
 	else
 		empty:SetText(("Nobody is listed right now.\n\n%d OpenGroup %s known. List your own group in the %sList a group|r tab."):format(peers, peers == 1 and "player" or "players", GOLD))
@@ -1390,6 +1406,9 @@ function browse.refresh()
 	browse.emptySearch:ClearAllPoints()
 	browse.emptySearch:SetPoint("TOP", empty, "BOTTOM", 0, -14)
 	browse.emptySearch:SetShown(empty:IsShown() and stale and wantsFinder and not questFilter)
+	browse.emptyWho:ClearAllPoints()
+	browse.emptyWho:SetPoint("TOP", browse.emptySearch:IsShown() and browse.emptySearch or empty, "BOTTOM", 0, browse.emptySearch:IsShown() and -6 or -14)
+	browse.emptyWho:SetShown(empty:IsShown() and total == 0 and not questFilter)
 	browse.ready = true
 end
 -- the columns follow the list's width (the window can be resized)
