@@ -527,6 +527,7 @@ print("server:", Nb.serverName(), "|", Nb.whereText(56), "|", Nb.whereText(61), 
 assert(Nb.serverName() == "Chat 47 + 56", "our server as its Trade numbers")
 assert(Nb.whereText(56) == "Your server" and Nb.whereText(61) == "Other server" and Nb.whereText(70) == "Chat 70", "row labels")
 assert(Nb.whereTip(70):find("server unknown"), "unknown says so")
+assert(Nb.whereText(0) == "OpenGroup" and not Nb.whereTip(0):find("nknown"), "no chat number: no made-up place")
 -- one reporter per server: a player on Trade 56 (our server) stands by and gets no digest
 OpenGroup.nearby = {}
 OpenGroup.nearby["Near Two"] = { leader = "Near Two", src = "finder", size = 3, need = 6, acts = {30}, got = CLOCK, level = 0, shard = 47 }

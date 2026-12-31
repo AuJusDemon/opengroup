@@ -56,8 +56,9 @@ function L.unitName(unit)
 	return n
 end
 
--- a chat number for the player to read; the game only shows it in some places (see L.shard)
-function L.chanText(n) return (tonumber(n) or 0) > 0 and (L.CHAN .. " " .. n) or "Unknown layer" end
+-- a chat number for the player to read; the game only shows it in some places (see L.shard),
+-- so without one it's just where the row came from
+function L.chanText(n) return (tonumber(n) or 0) > 0 and (L.CHAN .. " " .. n) or "OpenGroup" end
 
 function L.me() return L.unitName("player") end
 

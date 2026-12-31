@@ -458,7 +458,7 @@ function C.status()
 	local state
 	if not C.on() then state = "off"
 	elseif C.live then state = ("working (%s), messages go through; %d other players heard on it"):format(C.name(C.live), L.count(C.heard))
-	elseif C.list then state = ("working as a member list (%s), the game takes no messages on it; %s"):format(C.name(C.list),
+	elseif C.list then state = ("working as a member list (%s), our messages don't come through on it (trial accounts can't send any); %s"):format(C.name(C.list),
 		not C.members and "not read yet" or C.members <= 1 and "nobody else on it yet" or (C.members - 1) .. " other players on it")
 	elseif C.trial then state = "trying " .. C.name(C.trial.i)
 	elseif C.full then state = "not joined: you're in too many channels"

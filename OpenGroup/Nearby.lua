@@ -661,7 +661,7 @@ function N.whereText(trade)
 end
 -- for a tooltip: the Trade number and how we know
 function N.whereTip(trade)
-	if not trade or trade <= 0 then return (L.CHAN .. " unknown") end
+	if not trade or trade <= 0 then return "Found through OpenGroup" end
 	local mine = (L.shard and L.shard()) or 0
 	if trade == mine then return ("" .. L.CHAN .. " %d, your server"):format(trade) end
 	local m, n = N.matchOf(trade)
