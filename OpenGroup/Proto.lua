@@ -45,6 +45,8 @@
 --                                     <leader>/<activity>/<size>/<need>/<age>. A digest (numbered) may
 --                                     take several parts; groups missing from a reporter's latest
 --                                     complete digest are gone. These leaders don't run OpenGroup.
+--                                     <shard> 0 = the game shows the sender no chat number (read from
+--                                     0.6.4 on; older versions drop it)
 --   C1;<shard>;<digest>;<part>;<parts>;<items>
 --                                     the sender's shard's recent LookingForGroup chat posts, for other
 --                                     shards: items split by "~", each <name>^<age>^<activity>^<need>^<size>^<text>
@@ -99,7 +101,7 @@ local function split(s)
 	return out
 end
 
-P.VERSION = "0.6.4-dev3"
+P.VERSION = "0.6.3-beta"
 -- The last released version. A build that isn't released (-test, -dev, -alpha) shows this one to
 -- other players, so their OpenGroup never says a version is out that isn't; its own version
 -- travels in an extra field that older versions don't read. Update it with each release.

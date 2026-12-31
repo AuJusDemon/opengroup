@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Hidden channel (new, not tried in the game yet)
+Hidden channel (new)
 - OpenGroup joins one chat channel you never see, one per faction. A listing or a server's Group Finder groups reach everyone on it in one message, and players find each other without having met.
 - If your messages don't come through on the channel, OpenGroup uses its member list instead: it shows who else runs OpenGroup right now on every layer, and they're reached by hidden whisper.
 - If the game won't let you into one channel name, the next of five is tried, and the lower ones are looked at again later.

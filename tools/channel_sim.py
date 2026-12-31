@@ -87,6 +87,8 @@ class World:
         rt.execute(ENV); g.CLOCK = self.t
         for f in FILES:
             if not (old and f == "Channel.lua"): rt.execute(SRC[f])
+        # (groups from players without a chat number are for 0.6.4 and later)
+        rt.execute('OpenGroup_Proto.VERSION = "0.6.4-dev"')
         rt.execute("OpenGroupDB = { nearHello = false, channel = %s }" % ("nil" if channel else "false"))
         self.players[name] = rt
         self.tokens[name] = 10.0
