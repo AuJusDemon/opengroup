@@ -174,8 +174,26 @@ function L.send(target, msg, low)
 	q[#q + 1] = { target, msg }
 end
 
+-- a message for the hidden channel (Channel.lua): one send reaches everyone there, so it goes ahead
+-- of the whispers. i: a channel name being tried, else the one in use
+local onChannel, CHANNEL_WAITS = {}, 5
+function L.sendChannel(msg, i)
+	if #onChannel < 40 then onChannel[#onChannel + 1] = { msg = msg, i = i, waits = 0 } end
+end
+
 local function pump()
 	tokens = math.min(8, tokens + 0.25)
+	while tokens >= 1 and #onChannel > 0 do
+		local item = onChannel[1]
+		tokens = tokens - 1
+		if L.channel.transmit(item.msg, item.i) == "wait" and item.waits < CHANNEL_WAITS then
+			-- the game wants us to slow down: this one again in 2 seconds
+			item.waits, tokens = item.waits + 1, -1
+			break
+		end
+		table.remove(onChannel, 1)
+		L.channel.gone(item.msg)
+	end
 	while tokens >= 1 and (#queue > 0 or #slow > 0) do
 		local item = table.remove(#queue > 0 and queue or slow, 1)
 		tokens = tokens - 1
@@ -191,7 +209,8 @@ local function pump()
 	end
 end
 
-function L.queued() return #queue + #slow end
+L.pump = pump
+function L.queued() return #queue + #slow + #onChannel end
 
 -- --------------------------------------------------------------------------------------------
 -- peers and listings
@@ -385,6 +404,8 @@ local function store(l, via)
 	if L.onChange then L.onChange() end
 end
 
+L.store = store
+
 local function relay(l, sender)
 	if l.hops >= P.MAX_HOPS then return end
 	local copy = {}
@@ -566,13 +587,22 @@ function L.setSpots(spots)
 	if L.onChange then L.onChange() end
 end
 
+-- how many players a listing goes to at once: everyone heard on the channel, and the round's whispers
+function L.reach()
+	local ch, others = 0, 0
+	for name in pairs(L.live()) do if L.channel and L.channel.hears(name) then ch = ch + 1 else others = others + 1 end end
+	return ch + math.min(ANNOUNCE_PEERS, others)
+end
+
 function L.announce()
 	if not L.mine then return end
+	local msg = P.listing(L.mineForSend())
+	-- once on the hidden channel, and a whisper to players who aren't on it
+	local ch = L.channel and L.channel.tellListing(msg)
 	local names = {}
-	for name in pairs(L.live()) do names[#names + 1] = name end
+	for name in pairs(L.live()) do if not (ch and L.channel.hears(name)) then names[#names + 1] = name end end
 	table.sort(names)
 	if #names == 0 then return end
-	local msg = P.listing(L.mineForSend())
 	for i = 1, math.min(ANNOUNCE_PEERS, #names) do
 		announceAt = (announceAt - 1) % #names + 1
 		L.send(names[announceAt], msg)
@@ -605,7 +635,7 @@ function L.post(title, note, need, cat, acts, price, quest, spots)
 	if L.onListed then L.onListed(first) end
 	L.announce()
 	if first then
-		L.print(("listed \"%s\" to %d OpenGroup users (" .. L.CHAN .. " %d)."):format(L.titleOf(L.mine), math.min(ANNOUNCE_PEERS, L.count(L.peers)), L.shard()))
+		L.print(("listed \"%s\" to %d OpenGroup users (" .. L.CHAN .. " %d)."):format(L.titleOf(L.mine), L.reach(), L.shard()))
 	end
 	if L.onChange then L.onChange() end
 	return true
@@ -616,7 +646,8 @@ function L.delist()
 	OpenGroupDB.seq = (OpenGroupDB.seq or 0) + 1
 	local msg = P.unlist(L.me(), OpenGroupDB.seq)
 	-- the newest 40 hear it from us; relays carry it on, and it expires everywhere in 5 minutes anyway
-	for _, name in ipairs(L.recent(40, true)) do L.send(name, msg) end
+	local ch = L.channel and L.channel.tell(msg)
+	for _, name in ipairs(L.recent(40, true)) do if not (ch and L.channel.hears(name)) then L.send(name, msg) end end
 	L.mine = nil
 	L.print("delisted.")
 	if L.onDelisted then L.onDelisted() end

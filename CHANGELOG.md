@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Hidden channel (new, not tried in the game yet)
+- OpenGroup joins one chat channel you never see, one per faction. A listing or a server's Group Finder groups reach everyone on it in one message, and players find each other without having met.
+- A channel name is only used once our own message has come back on it. If the game refuses a name or it goes silent, the next of five is tried, and the lower ones are looked at again later.
+- Players who aren't on the channel, or run an older version, still get everything by hidden whisper.
+- Settings has a switch for it. `/og channel` shows how it's doing, `/og channel off` leaves it.
+
+Fixes
 - Fixed the UI.lua error on every login ("attempt to index a nil value")
 - When an OpenGroup player on another server says hello, they get your server's Group Finder groups right away instead of waiting for a later round
 - Players whose chat number isn't known yet get other servers' Group Finder groups too

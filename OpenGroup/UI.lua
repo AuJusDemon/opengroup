@@ -2616,7 +2616,7 @@ local netSub = net.header:CreateFontString(nil, "ARTWORK", "GameFontHighlightSma
 netSub:SetPoint("TOPLEFT", netTitle, "BOTTOMLEFT", 0, -6)
 netSub:SetWidth(400)
 netSub:SetJustifyH("LEFT")
-netSub:SetText("What OpenGroup shares and how it finds players. Listings travel between OpenGroup players in hidden whispers; nothing shows in anyone's chat.")
+netSub:SetText("What OpenGroup shares and how it finds players. Listings travel between OpenGroup players over a hidden channel and in hidden whispers; nothing shows in anyone's chat.")
 
 -- top card: your server and how big the network is
 local card = CreateFrame("Frame", nil, net.content)
@@ -2666,6 +2666,8 @@ do
 			"When you list a group, OpenGroup says so in party chat: what it's listed for and which roles it's looking for." },
 		{ "Say hello to players around me", function() return on("nearHello") end, set("nearHello"),
 			"Players you mouse over or walk past get a quiet, hidden hello (one every 2 seconds, each at most once a session), so OpenGroup finds the users around you. Nobody sees anything." },
+		{ "Use the hidden channel", function() return on("channel") end, set("channel"),
+			"OpenGroup joins one chat channel you never see, so your listing and other servers' groups reach every OpenGroup player at once instead of a few at a time. It takes one of your channel slots. Turned off, everything goes by hidden whispers." },
 		{ "Search the Group Finder in all languages", function() return Nb.allLanguages() end, function(v) db().langAll = v and true or false end,
 			"The game's search only shows your own language unless asked for more. Pick single languages in Browse's Filter menu." },
 		{ "Ask about new quests", function() return on("questPrompt") end, set("questPrompt"),
@@ -2697,7 +2699,8 @@ do
 		cb:SetScript("OnLeave", GameTooltip_Hide)
 		boxes[i] = cb
 	end
-	net.settingsLast = boxes[#boxes - 1]
+	-- the first box of the last row
+	net.settingsLast = boxes[#boxes - (#boxes - 1) % 2]
 end
 -- finding players: mostly automatic; the footer's Search now runs one more /who search
 local scanBtn = CreateFrame("Button", nil, net.footer, "UIPanelButtonTemplate")
@@ -4091,6 +4094,7 @@ end)()
 			("Settings: share LFG chat %s, share Trade chat %s, list in the game's Group Finder %s, tell my party %s, hello to players around me %s, all languages %s"):format(
 				onOff(Nb and Nb.shareChat()), onOff(Nb and Nb.shareTrade()), onOff(db().gameList ~= false), onOff(db().tellParty ~= false),
 				onOff(db().nearHello ~= false), onOff(Nb and Nb.allLanguages())),
+			(L.channel.status():gsub("^h", "H")),
 			("World chat lines %d, in Trade %s"):format(Nb and Nb.feed and #Nb.feed or 0, onOff(Nb and Nb.inTrade and Nb.inTrade())),
 			("Last error: %s"):format(err),
 		}
@@ -4774,11 +4778,21 @@ SlashCmdList.OPENGROUP = function(msg)
 		L.print(("saved %d textures from %s. Type /reload to write them to disk."):format(n, rname))
 	elseif cmd == "shard" then
 		for _, line in ipairs(L.shardReport()) do L.print(line) end
+	elseif cmd == "channel" then
+		if rest == "on" or rest == "off" then
+			db().channel = rest == "on"
+			L.print("hidden channel " .. rest .. ".")
+			return
+		end
+		L.print(L.channel.status())
+		local lines = type(db().channelLog) == "table" and db().channelLog or {}
+		for i = math.max(1, #lines - 11), #lines do L.print("  " .. lines[i]) end
 	elseif cmd == "status" then
 		local s = L.stats
 		L.print(("%s, %d players known, %d groups, sent %d, refused %d (%s), received %d, bad %d%s"):format(
 			OpenGroup_Nearby and OpenGroup_Nearby.serverName() or (L.CHAN .. " " .. L.shard()), L.count(L.peers), L.count(L.listings), s.sent, s.refused, tostring(L.lastRefusal or "-"),
 			s.got, s.bad, L.lastError and (", last error: " .. tostring(L.lastError)) or ""))
+		L.print(L.channel.status())
 		local why = {}
 		for k, v in pairs(L.probeWhy or {}) do why[#why + 1] = k .. " " .. v end
 		table.sort(why)

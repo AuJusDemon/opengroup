@@ -3,7 +3,7 @@
 ## Notes: Find groups on every shard, not just your own. /og
 ## Author: OpenGroup contributors
 ## IconTexture: Interface\AddOns\OpenGroup\Media\icon
-## Version: 0.6.3-beta
+## Version: 0.6.4-dev1
 ## SavedVariables: OpenGroupDB
 ## Category: Group Finder
 ## X-Category: Chat & Communication
@@ -15,6 +15,7 @@ Proto.lua
 Activities.lua
 Quests.lua
 Core.lua
+Channel.lua
 Scan.lua
 Nearby.lua
 Widgets.lua

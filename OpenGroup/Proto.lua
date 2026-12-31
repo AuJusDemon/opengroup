@@ -93,7 +93,7 @@ local function split(s)
 	return out
 end
 
-P.VERSION = "0.6.3-beta"
+P.VERSION = "0.6.4-dev1"
 -- The last released version. A build that isn't released (-test, -dev, -alpha) shows this one to
 -- other players, so their OpenGroup never says a version is out that isn't; its own version
 -- travels in an extra field that older versions don't read. Update it with each release.

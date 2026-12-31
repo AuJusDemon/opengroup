@@ -1,7 +1,7 @@
 import sys, os
 from lupa.lua51 import LuaRuntime
 D = sys.argv[1]
-src = {f: open(os.path.join(D, f)).read() for f in ["Proto.lua","Activities.lua","Quests.lua","Core.lua","Scan.lua","Nearby.lua","Widgets.lua","Alert.lua","UI.lua","AutoInvite.lua","Minimap.lua","GroupFinderTab.lua"]}
+src = {f: open(os.path.join(D, f)).read() for f in ["Proto.lua","Activities.lua","Quests.lua","Core.lua","Channel.lua","Scan.lua","Nearby.lua","Widgets.lua","Alert.lua","UI.lua","AutoInvite.lua","Minimap.lua","GroupFinderTab.lua"]}
 
 # 1. syntax
 lua = LuaRuntime()

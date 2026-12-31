@@ -723,6 +723,9 @@ function N.shouldReport(me, claims, now, haveFresh)
 end
 
 local turn, chatTurn = 0, 0
+local lastChannelReport = -1000
+-- someone new on the hidden channel: the groups again, if the last round is a while ago
+L.onChannelNew = function() if GetTime() - lastChannelReport >= 45 then N.report() end end
 N.chatClaims = {}         -- [name] = time: an OpenGroup player on our chat number said they pass on its LFG chat
 function N.report()
 	if not enabled() or not L.shard or L.shard() <= 0 then return false end
@@ -738,29 +741,39 @@ function N.report()
 	if not gf and not chat then return false end
 	local mine = L.shard()
 	local gfTo, chatTo, near = {}, {}, {}
+	-- on the hidden channel everyone gets the Group Finder groups at once; whispers are for the rest
+	local ch = gf and L.channel and L.channel.live ~= nil
+	local msgs = gf and P.finderDigest(mine, digestSeq + 1, items) or {}
+	if ch then
+		-- (the claim first: others on our server stand by)
+		ch = L.channel.tell(P.reporting(#items, "f"))
+		for _, m in ipairs(msgs) do ch = ch and L.channel.tell(m) end
+		if ch then lastChannelReport = GetTime() end
+	end
 	for name, p in pairs(L.live()) do
+		local heard = ch and L.channel.hears(name)
 		local n = p.shard or 0
 		local same = N.sameServer(n, mine)
 		-- (a player whose chat number isn't known yet gets them too: they drop what they already have)
-		if same ~= true then gfTo[#gfTo + 1] = name end
+		if same ~= true and not heard then gfTo[#gfTo + 1] = name end
 		-- 0.6.3 and later get LFG chat in World chat (T1); older versions the old way
 		if n > 0 and n ~= mine and (P.versionNumber(p.v) or 0) < 603 then chatTo[#chatTo + 1] = name end
-		local what = ((gf and same == true) and "f" or "") .. ((chat and n == mine) and "c" or "")
+		local what = ((gf and same == true and not heard) and "f" or "") .. ((chat and n == mine) and "c" or "")
 		if what ~= "" then near[#near + 1] = { name = name, what = what } end
 	end
 	if not gf then gfTo = {} end
 	if not chat then chatTo = {} end
-	if #gfTo == 0 and #chatTo == 0 then return false end
+	if not ch and #gfTo == 0 and #chatTo == 0 then return false end
 	digestSeq = digestSeq + 1
-	local sent = false
+	local sent = ch == true
+	if ch then N.stats.reported = N.stats.reported + #items end
 	if #gfTo > 0 then
 		table.sort(gfTo)
-		local msgs = P.finderDigest(mine, digestSeq, items)
 		for i = 1, math.min(MAX_TARGETS, #gfTo) do
 			turn = turn % #gfTo + 1
 			for _, m in ipairs(msgs) do L.send(gfTo[turn], m, true) end
 		end
-		N.stats.reported = N.stats.reported + #items
+		if not ch then N.stats.reported = N.stats.reported + #items end
 		sent = true
 	end
 	if #chatTo > 0 then

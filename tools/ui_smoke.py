@@ -65,7 +65,7 @@ INIT=nil
 function CreateScrollBoxListLinearView() local v=mock() v.SetElementInitializer=function(self,t,f) INITS=INITS or {} INITS[#INITS+1]=f INIT=INITS[1] end return v end
 ScrollUtil={InitScrollBoxListWithScrollBar=function() end}
 ''')
-for f in ["Proto.lua","Activities.lua","Quests.lua","Core.lua","Scan.lua","Nearby.lua","Widgets.lua","Alert.lua","UI.lua","AutoInvite.lua","Minimap.lua","GroupFinderTab.lua"]:
+for f in ["Proto.lua","Activities.lua","Quests.lua","Core.lua","Channel.lua","Scan.lua","Nearby.lua","Widgets.lua","Alert.lua","UI.lua","AutoInvite.lua","Minimap.lua","GroupFinderTab.lua"]:
     lua.execute(open(os.path.join(D,f)).read())
 lua.execute(r'''
 OpenGroupDB={ allLevels = true } 
@@ -907,7 +907,7 @@ print("world chat ok")
 OpenGroup.lastError = "Interface/AddOns/OpenGroup/Core.lua:12: oops"
 local url = OpenGroup.reportURL("bug")
 print("report link length:", #url)
-assert(url:find("template=from-game.yml", 1, true) and url:find("version=0.6.3", 1, true) and url:find("status=", 1, true), "the form, the version and the details")
+assert(url:find("template=from-game.yml", 1, true) and url:find("version=" .. OpenGroup.VERSION, 1, true) and url:find("status=", 1, true), "the form, the version and the details")
 local details = OpenGroup.reportDetails()
 assert(details:find("Settings: share LFG chat", 1, true) and details:find("Last error: Interface/AddOns/OpenGroup/Core.lua:12: oops", 1, true), "details: settings and the last error")
 assert(not url:find("Ann", 1, true) and not details:find("Ann A", 1, true), "no character names")
