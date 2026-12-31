@@ -1,6 +1,7 @@
 # The hidden channel, offline: one Lua state per player running the real Core / Channel / Nearby code
 # against a fake game server (custom channels with refusals, silent names, kicks, passwords, a limit
-# per sender, whispers). Usage: python tools/channel_sim.py OpenGroup
+# per sender, member lists, whispers). "mute" is what other addon authors measured on live Forever: a send
+# answers 0, the game says NOT_ALLOWED_IN_CHANNEL and nothing arrives, but the member list works. Usage: python tools/channel_sim.py OpenGroup
 import os, sys
 from lupa.lua51 import LuaRuntime
 D = sys.argv[1]
@@ -30,14 +31,20 @@ HIDDEN, POPUPS = {}, 0
 function StaticPopup_Hide(which) if which == "CHAT_CHANNEL_PASSWORD" then POPUPS = POPUPS + 1 end end
 ChatFrame1 = {}
 function ChatFrame_RemoveChannel(_, name) HIDDEN[name] = true end
+GREY, SELECTED = {}, nil
+function GetNumDisplayChannels() return 20 end
+function GetChannelDisplayInfo(i) return CHANS[i], CHANS[i] == nil, false, i, SELECTED == i and SERVER.count(CHANS[i]) or nil end
+function SetSelectedDisplayChannel(i) SELECTED = i end
 CHANS = {}      -- index -> name
-if not NOGAMECHANNELS then CHANS[1] = "General" CHANS[2] = "Trade 47" end
+if not NOGAMECHANNELS then CHANS[1] = "General" CHANS[2] = SHARD > 0 and "Trade " .. SHARD or "Trade" end
 function GetChannelList()
   local out = {}
-  for i = 1, 20 do if CHANS[i] then out[#out+1] = i out[#out+1] = (i == 2) and ("Trade " .. SHARD) or CHANS[i] out[#out+1] = false end end
+  for i = 1, 20 do if CHANS[i] then out[#out+1] = i out[#out+1] = CHANS[i] out[#out+1] = false end end
   return unpack(out)
 end
 function GetChannelName(n)
+  -- (a name that refused us stays listed, greyed out, and has no number)
+  if GREY[n] then return 0 end
   if type(n) == "number" then if CHANS[n] then return n, CHANS[n] end return 0 end
   for i, name in pairs(CHANS) do if name == n then return i, name end end
   return 0
@@ -47,7 +54,8 @@ function LeaveChannelByName(name) SERVER.leave(ME, name) end
 TICKS, AFTERS = {}, {}
 C_Timer = { NewTicker = function(s, f) TICKS[#TICKS+1] = { every = s, at = CLOCK + s, f = f } return {} end,
   After = function(s, f) AFTERS[#AFTERS+1] = { at = CLOCK + s, f = f } end }
-C_ChatInfo = { RegisterAddonMessagePrefix = function() end,
+C_ChatInfo = { GetChannelRosterInfo = function(i, r) if SELECTED == i then return SERVER.member(CHANS[i], r) end end,
+  RegisterAddonMessagePrefix = function() end,
   SendAddonMessage = function(p, m, ch, to) return SERVER.send(ME, m, ch, ch == "CHANNEL" and CHANS[to] or to) end }
 C_FriendList = {}
 FRAMES = {}
@@ -67,13 +75,15 @@ end
 class World:
     def __init__(self):
         self.players, self.members, self.refuse, self.silent, self.locked = {}, {}, set(), set(), set()
+        self.mute = set()
         self.kicked, self.t, self.mail = set(), 1000.0, []
         self.sent, self.tokens, self.joins = {"CHANNEL": 0, "WHISPER": 0}, {}, []
     def add(self, name, shard, channel=True, faction="Horde", old=False):
         rt = LuaRuntime()
         g = rt.globals()
         g.ME, g.FACTION, g.SHARD = name, faction, shard
-        g.SERVER = rt.table(join=self.join, leave=self.leave, send=self.send)
+        g.SERVER = rt.table(join=self.join, leave=self.leave, send=self.send,
+            count=lambda n: len(self.members.get(n, ())), member=lambda n, r: sorted(self.members.get(n, ()))[int(r) - 1])
         rt.execute(ENV); g.CLOCK = self.t
         for f in FILES:
             if not (old and f == "Channel.lua"): rt.execute(SRC[f])
@@ -93,6 +103,8 @@ class World:
         self.sent[ch] = self.sent.get(ch, 0) + 1
         if ch == "CHANNEL":
             if to in self.refuse or who not in self.members.get(to, set()) and (who, to) not in self.kicked: return 7
+            if to in self.mute:
+                self.mail.append((self.t + 0.3, "muted", who, to)); return 0
             if to in self.silent or (who, to) in self.kicked: return 0
             for m in list(self.members[to]): self.mail.append((self.t + 0.3, "msg", m, who, msg, "CHANNEL", to))
         elif ch == "WHISPER" and to in self.players:
@@ -107,17 +119,21 @@ class World:
             g.FIRE("CHAT_MSG_ADDON", "OpenGroup", msg, ch, frm, "", 0, 0, chan, 0)
             return
         name = m[3]
+        if kind == "muted":
+            g.FIRE("CHAT_MSG_CHANNEL_NOTICE", "NOT_ALLOWED_IN_CHANNEL", "", "", name, "", "", 0, 5, name); return
         if kind == "join":
             if name in self.locked: g.FIRE("CHANNEL_PASSWORD_REQUEST", name); return
             free = next(i for i in range(1, 21) if g.CHANS[i] is None)
             g.CHANS[free] = name
             full = "%d. %s" % (free, name)
+            g.GREY[name] = name in self.refuse or None
             if name in self.refuse:
                 g.FIRE("CHAT_MSG_CHANNEL_NOTICE", "NOT_ALLOWED_IN_CHANNEL", "", "", full, "", "", 0, free, name); return
             self.members.setdefault(name, set()).add(who)
         else:
             for i in range(1, 21):
                 if g.CHANS[i] == name: g.CHANS[i] = None
+            g.GREY[name] = None
             self.members.get(name, set()).discard(who)
     def run(self, seconds):
         end = self.t + seconds
@@ -127,6 +143,7 @@ class World:
             due = [m for m in self.mail if m[0] <= self.t]; self.mail = [m for m in self.mail if m[0] > self.t]
             for m in due: self.deliver(m)
             for rt in list(self.players.values()): rt.globals().RUN(self.t)
+    def list(self, n): return self.players[n].eval("OpenGroup.channel.list")
     def live(self, n): return self.players[n].eval("OpenGroup.channel.live")
     def ev(self, n, code): return self.players[n].eval(code)
     def errors(self):
@@ -158,7 +175,7 @@ for k in range(4):
     n = "Late L" + "abcd"[k]; w.add(n, 70 + k); t0 = w.t
     while not sees(w, n, names[0]) and w.t - t0 < 120: w.run(1)
     slow.append(round(w.t - t0)); w.run(7)
-check("someone logging in later sees it within 65 s", max(slow) <= 65, slow)
+check("someone logging in later sees it within 45 s", max(slow) <= 45, slow)
 print("seconds from login to the first listing:", slow)
 w.players[names[0]].execute("OpenGroup.delist()"); w.run(5)
 check("unlisting reaches everyone", not any(sees(w, n, names[0]) for n in names[1:] + ["Late La"]))
@@ -174,16 +191,41 @@ print("messages per player per minute when settled:", per)
 check("quiet when nothing happens", per["CHANNEL"] < 3 and per["WHISPER"] < 3, per)
 check("no errors", not w.errors(), w.errors())
 
-# the first name is refused, the second takes messages and delivers none, the third is locked
-w = World(); w.refuse.add("OpenGroupH1"); w.silent.add("OpenGroupH2"); w.locked.add("OpenGroupH3")
+# the first name is refused, the second is locked
+w = World(); w.refuse.add("OpenGroupH1"); w.locked.add("OpenGroupH2")
 for i in range(4): w.add("Walker W%d" % i, 40 + i)
 w.run(150)
-check("refused, silent and locked names are passed over", all(w.live(n) == 4 for n in w.players), [w.live(n) for n in w.players])
+check("refused and locked names are passed over", all(w.live(n) == 3 for n in w.players), [w.live(n) for n in w.players])
 check("no password box stays open", w.ev("Walker W0", "POPUPS >= 1"))
-check("failed names are left", w.ev("Walker W0", 'GetChannelName("OpenGroupH1") == 0 and GetChannelName("OpenGroupH2") == 0'))
+check("failed names are left", w.ev("Walker W0", '(function() for _, c in pairs(CHANS) do if c == "OpenGroupH1" or c == "OpenGroupH2" then return false end end return true end)()'))
 w.refuse.clear(); w.run(1200)
 check("back to the lowest name once it works", all(w.live(n) == 1 for n in w.players), [w.live(n) for n in w.players])
-check("the higher name is left then", w.ev("Walker W0", 'GetChannelName("OpenGroupH4") == 0'))
+check("the higher name is left then", w.ev("Walker W0", 'GetChannelName("OpenGroupH3") == 0'))
+
+# the game takes no messages on custom channels: everyone stays on the first name, finds each other on
+# its member list and talks by whisper. Nobody's chat number shows, as in most zones
+for how in ("mute", "silent"):
+    w = World(); getattr(w, how).update("OpenGroupH%d" % i for i in range(1, 6))
+    names = ["Mute M%s" % "abcdefghij"[i] for i in range(10)]
+    for n in names: w.add(n, 0)
+    w.run(150)
+    check(how + ": no chat number shows", w.ev(names[0], "OpenGroup.shard()") == 0)
+    check(how + ": all on the first name as a member list", all(w.list(n) == 1 and w.live(n) is None for n in names), [(w.list(n), w.live(n)) for n in names])
+    check(how + ": strangers found each other", all(w.ev(n, "OpenGroup.count(OpenGroup.peers)") == 9 for n in names), [w.ev(n, "OpenGroup.count(OpenGroup.peers)") for n in names])
+    check(how + ": status says so", "member list" in w.ev(names[0], "OpenGroup.channel.status()") and "9 other players" in w.ev(names[0], "OpenGroup.channel.status()"), w.ev(names[0], "OpenGroup.channel.status()"))
+    post(w, names[0], "ZF"); w.run(15)
+    check(how + ": a listing reaches all of them within 15 s", all(sees(w, n, names[0]) for n in names[1:]))
+    check(how + ": without a chat number it isn't called your server", w.ev(names[1], '(function() local r = OpenGroup.rowOf(OpenGroup.listings["%s"], 0) return r.where end)()' % names[0]) == "other")
+    w.players[names[1]].execute('OpenGroup_Nearby.resultsAt = GetTime() for i = 1, 5 do local n = "Fin F" .. i OpenGroup.nearby[n] = { leader = n, src = "finder", got = time(), acts = { 30 }, size = 2, need = 3 } end')
+    w.run(200)
+    got = [w.ev(n, "OpenGroup.count(OpenGroup.remote)") for n in names[2:]]
+    check(how + ": Group Finder groups travel without a chat number", all(g == 5 for g in got), got)
+    w.joins.clear(); b4 = w.sent["WHISPER"]; w.run(1500)
+    check(how + ": it stays put", not w.joins, w.joins[:3])
+    print("  %s: whispers per player per minute when settled: %.1f" % (how, (w.sent["WHISPER"] - b4) / len(names) / 25))
+    getattr(w, how).clear(); w.run(2000)
+    check(how + ": talks again once the game lets it", all(w.live(n) == 1 for n in names), [w.live(n) for n in names])
+    check(how + ": no errors", not w.errors(), w.errors())
 
 w = World(); w.refuse.add("OpenGroupH1"); w.add("Ann A", 41); w.run(30)
 check("a refusal moves on at once", w.live("Ann A") == 2, w.live("Ann A"))
@@ -195,15 +237,16 @@ a.execute('OpenGroup.addPeer("Bob B", 42, 58)'); w.run(60); post(w, "Ann A", "UB
 check("with every name refused, whispers still deliver", w.live("Ann A") is None and sees(w, "Bob B", "Ann A"))
 w.joins.clear(); w.run(3600)
 mine = [j for j in w.joins if j[1] == "Ann A"]
-check("at most 20 tries an hour then", 0 < len(mine) <= 20, len(mine))
+check("at most 30 tries an hour then", 0 < len(mine) <= 30, len(mine))
 
 # a loading screen drops the channel; a kick gives no notice, only silence
 w = World()
 for n, s in (("Ann A", 41), ("Bob B", 42)): w.add(n, s)
 w.run(60); w.leave("Ann A", "OpenGroupH1"); w.run(40)
 check("dropped by a loading screen: joined again", w.live("Ann A") == 1)
-w.kicked.add(("Ann A", "OpenGroupH1")); w.members["OpenGroupH1"].discard("Ann A"); w.run(500)
-check("kicked without a word: moves to the next name", w.live("Ann A") == 2, w.live("Ann A"))
+w.kicked.add(("Ann A", "OpenGroupH1")); w.members["OpenGroupH1"].discard("Ann A"); w.run(300)
+w.kicked.clear(); w.run(2200)
+check("kicked without a word: gets back in", w.live("Ann A") == 1, w.live("Ann A"))
 # in an instance nothing is judged
 w.players["Bob B"].globals().INSTANCE = True; n0 = len(w.joins); w.silent.add("OpenGroupH1"); w.run(900)
 check("in an instance nothing is joined or given up", w.live("Bob B") == 1 and not [j for j in w.joins[n0:] if j[1] == "Bob B"])

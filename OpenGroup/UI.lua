@@ -790,7 +790,7 @@ local function buildRow(row)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(("%s%s|r%s"):format(W.classColor(l.class), L.short(l.leader), l.level > 0 and ("  level " .. l.level) or ""))
 		GameTooltip:AddLine(("%s   |   %s"):format(OpenGroup_Nearby.whereTip(l.shard), l.size <= 1 and "solo" or l.sizeGuess and "a group" or (l.size .. " in group")), .8, .8, .8)
-		if l.src == "remote" then GameTooltip:AddLine(("Seen in the Group Finder on " .. L.CHAN .. " %d by %s, %s ago"):format(l.shard, l.reporter or "?", ago(time() - (l.got or time()))), .5, .5, .5, true)
+		if l.src == "remote" then GameTooltip:AddLine(("Seen in the Group Finder (%s) by %s, %s ago"):format(L.chanText(l.shard), l.reporter or "?", ago(time() - (l.got or time()))), .5, .5, .5, true)
 		elseif l.src == "remotechat" then GameTooltip:AddLine(("Posted in LookingForGroup on " .. L.CHAN .. " %d, passed on by %s, %s ago"):format(l.shard, l.reporter or "?", ago(time() - (l.got or time()))), .5, .5, .5, true)
 		elseif l.src == "finder" then GameTooltip:AddLine("Listed in the game's Group Finder (your server only)", .5, .5, .5)
 		elseif l.src == "chat" then GameTooltip:AddLine(("Posted in %s chat (your server only)"):format(l.chan or "a"), .5, .5, .5)
@@ -1135,7 +1135,7 @@ function browse.primary()
 		if not ok then openWhisper(l.leader, text) end
 		asked[l.leader] = true
 	elseif l.size > 1 then
-		local text = ("Hi! Inv please for %s (OpenGroup, " .. L.CHAN .. " %d)"):format(listingTitle(l), L.shard())
+		local text = ("Hi! Inv please for %s (OpenGroup%s)"):format(listingTitle(l), L.shard() > 0 and (", " .. L.chanText(L.shard())) or "")
 		if l.src then
 			-- they may not have OpenGroup, and they're on our shard anyway
 			local what = (#(l.acts or {}) > 0) and listingTitle(l) or "your group"
@@ -1335,7 +1335,9 @@ function browse.refresh()
 		empty:SetText(("Nobody is listed right now.\n\n%d OpenGroup %s known. List your own group in the %sList a group|r tab."):format(peers, peers == 1 and "player" or "players", GOLD))
 		empty:Show()
 	end
-	local shardText = "You're on " .. L.CHAN .. " " .. GOLD .. (myShard > 0 and myShard or "?") .. "|r"
+	local shardText
+	if myShard > 0 then shardText = "You're on " .. L.CHAN .. " " .. GOLD .. myShard .. "|r"
+	else shardText = ("%d OpenGroup %s known"):format(peers, peers == 1 and "player" or "players") end
 	if total == 0 then countText:SetText(shardText)
 	elseif outside > 0 then countText:SetText(("%s   %d shown, %d outside your level"):format(shardText, shown, outside))
 	else countText:SetText(shardText .. "   " .. shown .. " of " .. total) end
@@ -4338,7 +4340,7 @@ end)()
 		local title = (r.act and (A.name(r.act) or "?")) or listingTitle(l)
 		c.act:SetText(hex .. title .. "|r" .. ((r.min or 0) > 0 and ("  " .. hex .. (r.min == r.max and r.min or (r.min .. "-" .. r.max)) .. "|r") or ""))
 		local where = (r.where == "finder" and "Group Finder") or (r.where == "chat" and (l.chan or "LFG chat"))
-			or (r.chatPost and ("LFG " .. l.shard)) or (L.CHAN .. " " .. (l.shard or "?"))
+			or (r.chatPost and ("LFG " .. l.shard)) or L.chanText(l.shard)
 		c.meta:SetText(where .. "  " .. ago(time() - (l.got or time())))
 		if not W.setClassIcon(c.cls, l.class) then c.cls:SetTexture(QUESTION_ICON) end
 		c.who:SetText(W.classColor(l.class) .. L.short(l.leader) .. "|r" .. ((l.level or 0) > 0 and (GREY .. "  " .. l.level .. "|r") or ""))

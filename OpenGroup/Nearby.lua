@@ -650,14 +650,14 @@ end
 function N.serverHeadline()
 	local t = N.myTrades()
 	if #t > 1 then return "Your server: " .. L.CHAN .. " " .. table.concat(t, " + "), nil end
-	if #t == 0 then return "You're on " .. L.CHAN .. " ?", "The channel number shows once you're in Trade or LookingForGroup." end
+	if #t == 0 then return "Your chat number isn't showing", "The game puts it after Trade in a city, or after LookingForGroup once you've joined that. OpenGroup works without it." end
 	return ("You're on %s %d"):format(L.CHAN, t[1]), next(N.stats.overlapBy) and "No other number matched yet." or "No other numbers compared yet."
 end
 -- for a row: "Your server", "Other server" or "Trade 61"
 function N.whereText(trade)
 	local same = N.sameServer(trade)
 	if same == true then return "Your server" elseif same == false then return "Other server" end
-	return (trade or 0) > 0 and (L.CHAN .. " " .. trade) or (L.CHAN .. " ?")
+	return L.chanText(trade)
 end
 -- for a tooltip: the Trade number and how we know
 function N.whereTip(trade)
@@ -728,7 +728,7 @@ local lastChannelReport = -1000
 L.onChannelNew = function() if GetTime() - lastChannelReport >= 45 then N.report() end end
 N.chatClaims = {}         -- [name] = time: an OpenGroup player on our chat number said they pass on its LFG chat
 function N.report()
-	if not enabled() or not L.shard or L.shard() <= 0 then return false end
+	if not enabled() or not L.shard then return false end
 	local fresh = N.resultsAt and GetTime() - N.resultsAt < FINDER_KEEP
 	local items = fresh and N.digestItems() or {}
 	local posts = N.shareChat() and N.chatItems() or {}
@@ -737,7 +737,8 @@ function N.report()
 	-- reporter per server; LookingForGroup chat is per chat number, so one reporter per number,
 	-- whatever server the numbers turn out to share
 	local gf = #items > 0 and N.shouldReport(me, N.claims, now, true)
-	local chat = #posts > 0 and N.shouldReport(me, N.chatClaims, now, true)
+	-- (chat lines are filed under their number, so without ours they stay here)
+	local chat = #posts > 0 and L.shard() > 0 and N.shouldReport(me, N.chatClaims, now, true)
 	if not gf and not chat then return false end
 	local mine = L.shard()
 	local gfTo, chatTo, near = {}, {}, {}
@@ -755,7 +756,8 @@ function N.report()
 		local n = p.shard or 0
 		local same = N.sameServer(n, mine)
 		-- (a player whose chat number isn't known yet gets them too: they drop what they already have)
-		if same ~= true and not heard then gfTo[#gfTo + 1] = name end
+		-- without a number of our own (the game doesn't show it everywhere) only 0.6.4 and later read them
+		if same ~= true and not heard and (mine > 0 or (P.versionNumber(p.v) or 0) >= 604) then gfTo[#gfTo + 1] = name end
 		-- 0.6.3 and later get LFG chat in World chat (T1); older versions the old way
 		if n > 0 and n ~= mine and (P.versionNumber(p.v) or 0) < 603 then chatTo[#chatTo + 1] = name end
 		local what = ((gf and same == true and not heard) and "f" or "") .. ((chat and n == mine) and "c" or "")
@@ -798,7 +800,7 @@ end
 local HELLO_AGAIN = 240
 local helloSent, helloRound, helloCount = {}, -REPORT_EVERY, 0
 L.onHello = function(sender, shard)
-	if not enabled() or not L.shard or L.shard() <= 0 or N.sameServer(shard) == true then return false end
+	if not enabled() or not L.shard or N.sameServer(shard) == true then return false end
 	if not N.resultsAt or GetTime() - N.resultsAt >= FINDER_KEEP then return false end
 	local t, name = clock(), L.short(sender)
 	if helloSent[name] and t - helloSent[name] < HELLO_AGAIN then return false end
@@ -809,6 +811,7 @@ L.onHello = function(sender, shard)
 	if helloCount >= MAX_TARGETS then return false end
 	local items = N.digestItems()
 	if #items == 0 or not N.shouldReport(L.me() or "", N.claims, t, true) then return false end
+	if L.shard() <= 0 and (P.versionNumber((L.peers[sender] or {}).v) or 0) < 604 then return false end
 	helloSent[name], helloCount = t, helloCount + 1
 	digestSeq = digestSeq + 1
 	for _, m in ipairs(P.finderDigest(L.shard(), digestSeq, items)) do L.send(sender, m, true) end
@@ -834,7 +837,7 @@ local function remoteActs(it)
 end
 
 L.onFinderDigest = function(sender, d)
-	if d.shard <= 0 or d.shard == L.shard() then return end   -- our own shard we see ourselves
+	if d.shard > 0 and d.shard == L.shard() then return end   -- our own shard we see ourselves
 	local t = clock()
 	local reporter = L.short(sender)
 	local pend = partial[reporter]

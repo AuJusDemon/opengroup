@@ -2,11 +2,13 @@
 -- or a server's Group Finder groups reach everyone on every layer in one message, and OpenGroup
 -- players find each other without having met. It's kept out of the chat windows.
 --
--- The game sometimes refuses a player one channel name while others work, and may take a message
--- without delivering it. So a name only counts once our own hello has come back on it. A name that
--- refuses us or stays silent is left, and the next one is tried; the lower names are looked at again
--- later, so everyone ends up on the lowest one that works. Hidden whispers go on as before to
--- everyone we don't hear on the channel, so nobody depends on it.
+-- It works in one of two ways, whichever the game allows:
+--   talking      our own hello came back on it, so messages reach everyone there (C.live)
+--   member list  we're in, but the game doesn't carry addon messages on it: the channel still shows
+--                who else runs OpenGroup right now, on every layer, and they get a hidden hello (C.list)
+-- A name the game won't let us into is left and the next one tried; the lower names are looked at
+-- again later, so everyone ends up on the lowest one that lets them in. Hidden whispers go on as
+-- before to everyone we don't hear on the channel, so nobody depends on it.
 local P, L = OpenGroup_Proto, OpenGroup
 local C = {}
 L.channel = C
@@ -17,11 +19,17 @@ local JOIN_WAIT = 10      -- seconds for a join to take
 local ECHO_WAIT = 15      -- seconds for our own hello to come back
 local READY_AFTER = 10    -- the game's own channels first (they keep /1 and /2), then ours
 local READY_LATEST = 60   -- no game channel at all this long after login: join anyway
-local SKIP = { 600, 1800, 3600 }   -- a name that failed is left alone this long (1st, 2nd, later times)
+local SKIP = { 180, 900, 3600 }   -- a name that failed is left alone this long (1st, 2nd, later times)
 local HELLO_EVERY = 240   -- our hello on the channel; slower when many are on it
+local RETEST = 1800       -- on a member list: does it carry messages now? Asked again this often
+local ROSTER_EVERY = 300  -- the member list is read this often
+local ROSTER_MAX = 300    -- names read from it
+local GREET = 20          -- hellos to new names per read
 local LOG_MAX = 60
 
 C.live = nil              -- the name (its number) we talk on: our own hello came back there
+C.list = nil              -- the name we're only on the member list of
+C.members = nil           -- how many are on it, us included (nil: not read yet)
 C.trial = nil             -- { i, at, joined, sentAt, tries } the name being tried
 C.heard = {}              -- [short name] = when we last heard them on the live name
 C.stats = { sent = 0, got = 0, refused = 0, echoes = 0, joins = 0 }
@@ -29,6 +37,8 @@ local skip, fails = {}, {}
 local loginAt, listedAt
 local hello = nil         -- { text, i, sentAt, tries } our hello on the live name, until it comes back
 local nextHello = 0
+local retestAt, rosterAt, hold = 0, 0, 0
+local greeted = {}        -- [short name] = when they last got a hello from the member list
 local lastListing, soon = -1000, false
 
 local function now() return GetTime() end
@@ -77,8 +87,14 @@ local function paused()
 	return false
 end
 
+-- (a name that refused us stays in the game's list, greyed out, and takes a slot until it's left)
+local function listed(i)
+	local list = { GetChannelList() }
+	for k = 2, #list, 3 do if C.which(list[k]) == i then return true end end
+	return index(i) ~= nil
+end
 local function leave(i)
-	if LeaveChannelByName and index(i) then pcall(LeaveChannelByName, C.name(i)) end
+	if LeaveChannelByName and listed(i) then pcall(LeaveChannelByName, C.name(i)) end
 end
 
 -- out of every chat window
@@ -104,15 +120,37 @@ local function fail(i, why)
 	log(("name %d: %s"):format(i, why))
 	leave(i)
 	if C.trial and C.trial.i == i then C.trial = nil end
-	if C.live == i then
-		C.live, C.heard, hello = nil, {}, nil
+	if C.live == i or C.list == i then
+		C.live, C.list, C.members, C.heard, hello = nil, nil, nil, {}, nil
 		if L.onChange then pcall(L.onChange) end
 	end
 end
 
+-- we're in, but messages don't come through: use it as a member list
+local function useList(i, why)
+	local old = C.live or C.list
+	C.trial, C.live, C.list, C.heard, hello = nil, nil, i, {}, nil
+	fails[i], skip[i] = nil, nil
+	retestAt = now() + RETEST
+	if old ~= i then
+		C.members, rosterAt = nil, now() + 5
+		if old then leave(old) end
+	end
+	log(("name %d: %s, using it as a member list"):format(i, why))
+end
+
+-- it carried messages and stopped: out and in again once, which tells a lost place from a mute
+local function rejoin(i, why)
+	log(("name %d: %s, joining again"):format(i, why))
+	C.live, C.list, C.members, C.heard, hello, C.trial = nil, nil, nil, {}, nil, nil
+	hold = now() + 6
+	leave(i)
+end
+
 local function goLive(i)
-	local old = C.live
-	C.trial, C.live, C.heard, hello = nil, i, {}, nil
+	local old = C.live or C.list
+	C.trial, C.live, C.list, C.heard, hello = nil, i, nil, {}, nil
+	rosterAt = math.min(rosterAt, now() + 5)
 	fails[i], skip[i] = nil, nil
 	nextHello = now() + HELLO_EVERY
 	log(("name %d: our hello came back, using it"):format(i))
@@ -124,7 +162,7 @@ end
 
 -- the lowest name not skipped; while one works, only the ones below it
 local function pick()
-	for i = 1, (C.live or C.NAMES + 1) - 1 do if (skip[i] or 0) <= now() then return i end end
+	for i = 1, (C.live or C.list or C.NAMES + 1) - 1 do if (skip[i] or 0) <= now() then return i end end
 	return nil
 end
 
@@ -145,7 +183,10 @@ end
 local function stepTrial()
 	local t = C.trial
 	if not t then
+		if now() < hold then return end
 		local i = pick()
+		-- on a member list: ask now and then whether it carries messages after all
+		if not i and C.list and now() >= retestAt then i, retestAt = C.list, now() + RETEST end
 		if not i then return end
 		if not index(i) then
 			if select("#", GetChannelList()) / 3 >= MAX_CHANNELS then
@@ -158,7 +199,10 @@ local function stepTrial()
 		C.trial = { i = i, at = now(), tries = 0 }
 		return
 	end
-	if t.refused then return fail(t.i, t.refused) end
+	if t.refused then
+		if t.joined and index(t.i) then return useList(t.i, "the game takes no messages on it") end
+		return fail(t.i, t.refused)
+	end
 	if not t.joined then
 		if index(t.i) then
 			t.joined = true
@@ -167,7 +211,7 @@ local function stepTrial()
 		else return end
 	end
 	if not t.text or (t.sentAt and now() - t.sentAt >= ECHO_WAIT) then
-		if t.tries >= 2 then return fail(t.i, "our hello didn't come back") end
+		if t.tries >= 2 then return useList(t.i, "our hello didn't come back") end
 		t.tries, t.text, t.sentAt = t.tries + 1, helloText(), nil
 		L.sendChannel(t.text, t.i)
 	end
@@ -179,12 +223,12 @@ local function stepLive()
 	if not index(i) then
 		-- a loading screen can drop it: try it again like a new one
 		log(("name %d: gone from the channel list"):format(i))
-		C.live, C.heard, hello = nil, {}, nil
+		C.live, C.heard, C.members, hello = nil, {}, nil, nil
 		return
 	end
 	if hello then
 		if hello.sentAt and now() - hello.sentAt >= ECHO_WAIT then
-			if hello.tries >= 3 then return fail(i, "went silent") end
+			if hello.tries >= 3 then return rejoin(i, "went silent") end
 			hello.text, hello.sentAt, hello.tries = helloText(), nil, hello.tries + 1
 			L.sendChannel(hello.text, i)
 		end
@@ -194,14 +238,78 @@ local function stepLive()
 	end
 end
 
+-- The member list. The game only sends the list of the selected channel, so ours is selected for a
+-- moment (never while the player has the Channels window open). Other addons that do the same take
+-- turns through this global.
+local function display(i)
+	if not (GetNumDisplayChannels and GetChannelDisplayInfo) then return nil end
+	for k = 1, GetNumDisplayChannels() or 0 do
+		local ok, name, header, _, _, count = pcall(GetChannelDisplayInfo, k)
+		if ok and not header and C.which(name) == i then return k, tonumber(count) end
+	end
+	return nil
+end
+
+function C.readRoster()
+	local i = C.live or C.list
+	local k, count = display(i or 0)
+	if not k or not count or count < 1 or not (C_ChatInfo and C_ChatInfo.GetChannelRosterInfo) then return false end
+	if C.members ~= count then log(("name %d: %d on the member list"):format(i, count)) end
+	C.members = count
+	local names = {}
+	-- a busy channel: a different part of the list each time
+	local from = count > ROSTER_MAX and math.random(0, count - ROSTER_MAX) or 0
+	for r = from + 1, from + math.min(count, ROSTER_MAX) do
+		local ok, name = pcall(C_ChatInfo.GetChannelRosterInfo, k, r)
+		if ok and readable(name) and type(name) == "string" and name ~= "" then
+			name = L.short(name)
+			local p = L.peers[name]
+			-- they're online whatever a missed whisper said a while ago; a hello if we don't know them
+			-- or haven't heard them for a while (each at most every half hour)
+			if not L.isMe(name) and not L.ignored(name) and not C.hears(name)
+				and now() - (greeted[name] or -1e9) >= 1800 and (not p or time() - (p.seen or 0) > 600) then
+				names[#names + 1] = name
+			end
+		end
+	end
+	-- (a random few each time, so newcomers don't all ask the same players)
+	for n = 1, math.min(GREET, #names) do
+		local pickAt = math.random(n, #names)
+		names[n], names[pickAt] = names[pickAt], names[n]
+		greeted[names[n]] = now()
+		L.stats.probes = (L.stats.probes or 0) + 1
+		L.probeWhy = L.probeWhy or {} L.probeWhy.channel = (L.probeWhy.channel or 0) + 1
+		L.send(names[n], P.hello(L.shard(), UnitLevel("player")), true)
+	end
+	return true
+end
+
+local function stepRoster()
+	local i = C.live or C.list
+	if not i then return end
+	if C.list and not index(i) then
+		log(("name %d: gone from the channel list"):format(i))
+		C.list, C.members = nil, nil
+		return
+	end
+	if now() < rosterAt or (tonumber(VoidRosterTurnUntil) or 0) > now() then return end
+	local k = display(i)
+	if not k or not SetSelectedDisplayChannel or (ChannelFrame and ChannelFrame.IsShown and ChannelFrame:IsShown()) then return end
+	VoidRosterTurnUntil = now() + 4
+	-- sooner while nobody else has been seen on it
+	rosterAt = now() + ((C.members or 0) > 1 and ROSTER_EVERY or 60)
+	pcall(SetSelectedDisplayChannel, k)
+	if C_Timer and C_Timer.After then C_Timer.After(3, function() pcall(C.readRoster) end) end
+end
+
 function C.interval() return math.max(HELLO_EVERY, 2 * L.count(C.heard)) end
 
 -- every 2 seconds
 function C.step()
 	if not C.on() then
-		if C.live or C.trial then
+		if C.live or C.list or C.trial then
 			for i = 1, C.NAMES do leave(i) end
-			C.live, C.trial, C.heard, hello = nil, nil, {}, nil
+			C.live, C.list, C.members, C.trial, C.heard, hello = nil, nil, nil, nil, {}, nil
 			log("turned off")
 		end
 		return
@@ -215,6 +323,7 @@ function C.step()
 	if not ready() then return end
 	stepLive()
 	stepTrial()
+	stepRoster()
 	local keep = 3 * C.interval()
 	for name, at in pairs(C.heard) do if now() - at > keep then C.heard[name] = nil end end
 end
@@ -236,7 +345,7 @@ function C.transmit(msg, i)
 	C.stats.refused = C.stats.refused + 1
 	log(("name %d: a message was refused (%s)"):format(i, tostring(res)))
 	if C.trial and C.trial.i == i then C.trial.refused = "messages refused"
-	elseif C.live == i then fail(i, "messages refused") end
+	elseif C.live == i then rejoin(i, "messages refused") end
 	return "refused"
 end
 
@@ -339,6 +448,7 @@ function C.notice(kind, channel)
 	if kind == "NOT_ALLOWED_IN_CHANNEL" or kind == "BANNED" or kind == "WRONG_PASSWORD" or kind == "THROTTLED" then
 		log(("name %d: %s"):format(i, tostring(kind)))
 		if kind == "THROTTLED" then return end
+		-- (before we're in: the join was refused; after it: our message was)
 		if C.trial and C.trial.i == i then C.trial.refused = "the game refused it" end
 	end
 end
@@ -347,10 +457,12 @@ end
 function C.status()
 	local state
 	if not C.on() then state = "off"
-	elseif C.live then state = ("working (%s), %d other players heard on it"):format(C.name(C.live), L.count(C.heard))
+	elseif C.live then state = ("working (%s), messages go through; %d other players heard on it"):format(C.name(C.live), L.count(C.heard))
+	elseif C.list then state = ("working as a member list (%s), the game takes no messages on it; %s"):format(C.name(C.list),
+		not C.members and "not read yet" or C.members <= 1 and "nobody else on it yet" or (C.members - 1) .. " other players on it")
 	elseif C.trial then state = "trying " .. C.name(C.trial.i)
 	elseif C.full then state = "not joined: you're in too many channels"
-	elseif next(skip) then state = "the game won't let us use it right now; trying again later (whispers still work)"
+	elseif next(skip) then state = "the game won't let us in right now; trying again later (whispers still work)"
 	else state = "not joined yet" end
 	local s = C.stats
 	return ("hidden channel: %s. Joins %d, sent %d, came back %d, received %d, refused %d"):format(state, s.joins, s.sent, s.echoes, s.got, s.refused)

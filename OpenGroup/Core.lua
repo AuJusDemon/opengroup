@@ -56,6 +56,9 @@ function L.unitName(unit)
 	return n
 end
 
+-- a chat number for the player to read; the game only shows it in some places (see L.shard)
+function L.chanText(n) return (tonumber(n) or 0) > 0 and (L.CHAN .. " " .. n) or "Unknown layer" end
+
 function L.me() return L.unitName("player") end
 
 -- Is this name us? /who and addon senders may add "-Realm" to our own name.
@@ -635,7 +638,7 @@ function L.post(title, note, need, cat, acts, price, quest, spots)
 	if L.onListed then L.onListed(first) end
 	L.announce()
 	if first then
-		L.print(("listed \"%s\" to %d OpenGroup users (" .. L.CHAN .. " %d)."):format(L.titleOf(L.mine), L.reach(), L.shard()))
+		L.print(("listed \"%s\" to %d OpenGroup users."):format(L.titleOf(L.mine), L.reach()))
 	end
 	if L.onChange then L.onChange() end
 	return true
@@ -899,7 +902,7 @@ function L.rowOf(l, myShard, prefer)
 	local A, Q = OpenGroup_Activities, OpenGroup_Quests
 	local r = { l = l, leader = l.leader or "?", class = l.class, level = l.level or 0, size = l.size or 1,
 		need = l.need or 0, spots = l.spots, members = l.members, note = l.note or "", got = l.got or 0, shard = l.shard or 0, cat = l.cat or 0 }
-	r.where = l.src == "finder" and "finder" or l.src == "chat" and "chat" or (l.shard == myShard and "mine" or "other")
+	r.where = l.src == "finder" and "finder" or l.src == "chat" and "chat" or ((l.shard or 0) > 0 and l.shard == myShard and "mine" or "other")
 	-- another shard's Group Finder group or LFG post, passed on by an OpenGroup player there
 	r.remote = l.src == "remote" or l.src == "remotechat"
 	r.gf, r.chatPost = l.src == "remote", l.src == "remotechat"
@@ -1053,7 +1056,7 @@ function L.groupRows(rows, by)
 		if by == "act" then key, text = r.groupKey, r.groupName
 		else
 			key = r.where == "other" and ("s" .. r.shard) or r.where
-			text = r.where == "other" and (L.CHAN .. " " .. r.shard) or r.where == "mine" and "Your server" or r.where == "finder" and "Group Finder" or "LFG chat"
+			text = r.where == "other" and L.chanText(r.shard) or r.where == "mine" and "Your server" or r.where == "finder" and "Group Finder" or "LFG chat"
 		end
 		local g = index[key]
 		if not g then
