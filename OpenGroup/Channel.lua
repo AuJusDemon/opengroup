@@ -436,6 +436,8 @@ function C.receive(msg, sender, i)
 		end
 	elseif kind == "F1" then
 		if L.onFinderDigest then pcall(L.onFinderDigest, sender, d) end
+	elseif kind == "N1" then
+		if L.onAtDungeon then pcall(L.onAtDungeon, sender, d) end
 	elseif kind == "R1" then
 		if L.onReporter then pcall(L.onReporter, sender, d) end
 	end
@@ -451,6 +453,13 @@ function C.notice(kind, channel)
 		-- (before we're in: the join was refused; after it: our message was)
 		if C.trial and C.trial.i == i then C.trial.refused = "the game refused it" end
 	end
+end
+
+-- where we stand: "off", "live" (messages go through), "list" (ours don't), "trying", "full" (too
+-- many channels), "shut" (the game won't let us in for now) or "wait" (just logged in)
+function C.state()
+	if not C.on() then return "off" end
+	return C.live and "live" or C.list and "list" or C.trial and "trying" or C.full and "full" or next(skip) and "shut" or "wait"
 end
 
 -- for /og channel and /og status

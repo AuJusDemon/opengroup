@@ -60,6 +60,62 @@ end
 -- so without one it's just where the row came from
 function L.chanText(n) return (tonumber(n) or 0) > 0 and (L.CHAN .. " " .. n) or "OpenGroup" end
 
+-- Layers. The game doesn't say which one we're on, and Forever scrambles NPC IDs so addons can't
+-- work it out. What it does show: a player we can see is on ours, and for party members it says
+-- when they're on another one. L.layerOf: "same", "other", or nil when there's no telling.
+L.sawAt = {}                    -- [name] = time we saw them in the world
+local SAW_KEEP = 300
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
+-- a unit we can see (or a party member the game says is elsewhere)
+function L.unitLayer(unit)
+	if not UnitIsVisible or (IsInInstance and IsInInstance()) then return nil end
+	if UnitPhaseReason then
+		local ok, why = pcall(UnitPhaseReason, unit)
+		if not ok or (issecretvalue and issecretvalue(why)) then return nil end
+		if why ~= nil then return why == (Enum and Enum.PhaseReason and Enum.PhaseReason.Sharding or 1) and "other" or nil end
+	end
+	local ok, seen = pcall(UnitIsVisible, unit)
+	seen = ok and plain(seen)
+	return (seen == true or seen == 1) and "same" or nil
+end
+function L.sawUnit(unit)
+	local ok, player = pcall(UnitIsPlayer, unit)
+	if not ok or not plain(player) then return false end
+	if UnitIsUnit and plain(UnitIsUnit(unit, "player")) then return false end
+	if L.unitLayer(unit) ~= "same" then return false end
+	local name = L.unitName(unit)
+	if not name or (canaccessvalue and not canaccessvalue(name)) then return false end
+	name = L.short(name)
+	local had = L.sawAt[name]
+	L.sawAt[name] = now()
+	-- redraw when it's news about someone listed
+	if (not had or now() - had >= SAW_KEEP) and (L.listings[name] or L.nearby[name] or (L.remote and L.remote[name])) and L.onChange then pcall(L.onChange) end
+	return true
+end
+-- we may have moved to another layer: what we saw before no longer counts
+function L.forgetLayers()
+	for k in pairs(L.sawAt) do L.sawAt[k] = nil end
+end
+local layerSize
+function L.layerRoster()
+	local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+	if layerSize and n ~= layerSize then L.forgetLayers() end
+	layerSize = n
+end
+function L.layerOf(name)
+	name = L.short(name)
+	if UnitExists and GetNumGroupMembers and GetNumGroupMembers() > 1 then
+		for i = 1, 4 do
+			local u = "party" .. i
+			if plain(UnitExists(u)) and L.short(L.unitName(u)) == name then return L.unitLayer(u) end
+		end
+	end
+	local at = L.sawAt[name]
+	if at and now() - at < SAW_KEEP then return "same" end
+	if at then L.sawAt[name] = nil end
+	return nil
+end
+
 function L.me() return L.unitName("player") end
 
 -- Is this name us? /who and addon senders may add "-Realm" to our own name.
@@ -133,6 +189,7 @@ function L.checkShard()
 	local old = L.lastShard
 	L.lastShard = n
 	if old and old > 0 then
+		L.forgetLayers()
 		L.shardChanges = (L.shardChanges or 0) + 1
 		if now() - shardToldAt >= 30 then
 			shardToldAt = now()
@@ -511,6 +568,8 @@ function L.receive(msg, sender)
 		if L.onChatDigest then pcall(L.onChatDigest, sender, d) end
 	elseif kind == "R1" then
 		if L.onReporter then pcall(L.onReporter, sender, d) end
+	elseif kind == "N1" then
+		if L.onAtDungeon then pcall(L.onAtDungeon, sender, d) end
 	elseif kind == "J1" then
 		if L.onJoinRequest then pcall(L.onJoinRequest, sender, d) end
 	elseif kind == "I1" then
@@ -839,9 +898,11 @@ f:SetScript("OnEvent", function(_, ev, a1, a2, a3, a4, ...)
 	end
 	if ev == "GROUP_ROSTER_UPDATE" then
 		L.seedGroup()
+		L.layerRoster()
 		checkSoon()
 		return
 	elseif ev == "ZONE_CHANGED_NEW_AREA" or ev == "PLAYER_ENTERING_WORLD" or ev == "CHANNEL_UI_UPDATE" then
+		if ev ~= "CHANNEL_UI_UPDATE" then L.forgetLayers() end
 		checkSoon()
 		return
 	elseif ev == "CHAT_MSG_WHISPER" or ev == "CHAT_MSG_WHISPER_INFORM" then
@@ -1487,10 +1548,30 @@ function L.whoQuery(q)
 	return table.concat(parts, " ")
 end
 
+function L.layerTip(tip)
+	if tip ~= GameTooltip or not tip.GetUnit then return false end
+	local _, unit = tip:GetUnit()
+	unit = plain(unit)
+	if type(unit) ~= "string" or not plain(UnitInParty(unit)) or plain(UnitIsUnit(unit, "player")) then return false end
+	local where = L.unitLayer(unit)
+	if not where then return false end
+	if where == "other" then tip:AddLine("On another layer", 1, 0.65, 0.2) else tip:AddLine("On your layer", 0.4, 0.85, 0.4) end
+	tip:Show()
+	return true
+end
+
 -- players around you (L.noteNearby, L.nearTick above)
 if CreateFrame then
 	local nf = CreateFrame("Frame")
-	for _, ev in ipairs({ "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED" }) do pcall(nf.RegisterEvent, nf, ev) end
-	nf:SetScript("OnEvent", function(_, ev, unit) pcall(L.noteNearby, ev == "UPDATE_MOUSEOVER_UNIT" and "mouseover" or unit) end)
+	for _, ev in ipairs({ "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED" }) do pcall(nf.RegisterEvent, nf, ev) end
+	nf:SetScript("OnEvent", function(_, ev, unit)
+		unit = ev == "UPDATE_MOUSEOVER_UNIT" and "mouseover" or ev == "PLAYER_TARGET_CHANGED" and "target" or unit
+		pcall(L.sawUnit, unit)
+		if ev ~= "PLAYER_TARGET_CHANGED" then pcall(L.noteNearby, unit) end
+	end)
+	-- pointing at a party member: whether they're on our layer, when the game says
+	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+		pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Unit, function(tip) pcall(L.layerTip, tip) end)
+	end
 end
 

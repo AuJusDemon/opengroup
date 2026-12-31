@@ -2,7 +2,7 @@
 --
 -- Every message is one addon message under the prefix "OpenGroup", fields split by ";": a whisper, or
 -- one for everyone on the hidden channel (Channel.lua), where only H1, L1 (from the leader, never
--- relayed), U1, F1 and R1 are read and a listing always counts as its sender's own.
+-- relayed), U1, F1, N1 and R1 are read and a listing always counts as its sender's own.
 --   H1;<shard>;<level>;<version>      hello: "do you run OpenGroup?" (version added in 0.6; older
 --                                     clients send three fields and ignore a fourth)
 --      ...;<version>;<own version>;<number>
@@ -33,6 +33,8 @@
 --                                     blank. "T/WARRIOR//,D/HUNTER/52/54,A///". need still carries
 --                                     the roles, so older clients (which stop at <note>) see those.
 --   U1;<leader>;<seq>                 the leader delisted
+--   N1;<map>                          "I'm at this dungeon's entrance" (its instance map id; 0: not any more),
+--                                     only from a player listed on their own for it (0.6.4 on)
 --   J1;<class>;<level>;<need>         "please invite me" (sent with Ask to Join), so a leader's auto
 --                                     invite knows the asker's class, level and roles (need bits)
 --   I1;<title>                        "my auto invite just invited you, for <title>"
@@ -134,6 +136,8 @@ end
 function P.ping(token) return "P1;" .. clean(token, 16) end
 function P.pong(token, shard) return ("Q1;%s;%d"):format(clean(token, 16), shard or 0) end
 function P.unlist(leader, seq) return ("U1;%s;%d"):format(clean(leader, P.NAME_LEN), seq or 0) end
+-- at a dungeon's entrance (0: left it)
+function P.atDungeon(map) return ("N1;%d"):format(int(map, 0, 99999) or 0) end
 function P.join(class, level, need)
 	return ("J1;%s;%d;%d"):format(clean(class or "", 12):upper():gsub("[^A-Z]", ""), int(level, 0, 200) or 0, int(need, 0, 7) or 0)
 end
@@ -695,6 +699,10 @@ function P.parse(msg)
 		return kind, { seq = int(f[2], 0, 2^31) or 0 }
 	elseif kind == "GQ" then
 		return kind, {}
+	elseif kind == "N1" then
+		local map = int(f[2], 0, 99999)
+		if not map then return nil end
+		return kind, { map = map }
 	elseif kind == "I1" then
 		return kind, { title = clean(f[2], P.TITLE_LEN) }
 	elseif kind == "U1" then

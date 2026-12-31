@@ -89,4 +89,4 @@ I'm using Claude (Anthropic's AI) as a coding partner: it helps write and review
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Dungeon entrances and boss names are from [OpenMap](https://github.com/openmap-world/openmap), MIT too.
