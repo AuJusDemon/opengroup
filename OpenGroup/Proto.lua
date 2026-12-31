@@ -1,8 +1,14 @@
 -- OpenGroup message format. Pure functions only (no WoW API), so tools/test.py can run them.
 --
--- Every message is one addon whisper under the prefix "OpenGroup", fields split by ";".
+-- Every message is one addon message under the prefix "OpenGroup", fields split by ";": a whisper, or
+-- one for everyone on the hidden channel (Channel.lua), where only H1, L1 (from the leader, never
+-- relayed), U1, F1 and R1 are read and a listing always counts as its sender's own.
 --   H1;<shard>;<level>;<version>      hello: "do you run OpenGroup?" (version added in 0.6; older
 --                                     clients send three fields and ignore a fourth)
+--      ...;<version>;<own version>;<number>
+--                                     the sender's own version (0.6.3 on), then, on the hidden channel only,
+--                                     a random number by which the sender knows its hello when it comes back;
+--                                     nobody else reads it, and nobody answers a hello there
 --   A1;<shard>;<level>;<version>      answer to a hello
 --   X1;<name>:<shard>,<name>:<shard>  peer exchange: OpenGroup players the sender has heard from
 --                                     recently, so a new user's network grows from one contact
@@ -93,7 +99,7 @@ local function split(s)
 	return out
 end
 
-P.VERSION = "0.6.4-dev1"
+P.VERSION = "0.6.3-beta"
 -- The last released version. A build that isn't released (-test, -dev, -alpha) shows this one to
 -- other players, so their OpenGroup never says a version is out that isn't; its own version
 -- travels in an extra field that older versions don't read. Update it with each release.
